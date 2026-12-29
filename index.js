@@ -14,12 +14,40 @@ const {
 } = require('discord.js');
 
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
-const CHANNEL_ID = '1529435404732993606';
-const BIRTHDAY_USER_ID = '1502375835410239499';
+const CHANNEL_ID = process.env.BIRTHDAY_CHANNEL_ID;
+const BIRTHDAY_USER_ID = process.env.BIRTHDAY_USER_ID;
+const BIRTHDAY_DATE = process.env.BIRTHDAY_DATE || '2026-12-30';
+const BIRTHDAY_TIME = process.env.BIRTHDAY_TIME || '12:00';
+const BIRTHDAY_TIMEZONE = process.env.BIRTHDAY_TIMEZONE || 'Asia/Kolkata';
 const BUTTON_ID = 'birthday_wish';
-const TARGET = new Date('2026-12-30T12:00:00+05:30');
-const TARGET_IST_YMD = '2026-12-30';
 const STATE_FILE = path.join(__dirname, 'state.json');
+
+function requireEnv(name, value) {
+  if (!value) {
+    console.error(`Missing ${name} in .env`);
+    process.exit(1);
+  }
+}
+
+requireEnv('DISCORD_TOKEN', DISCORD_TOKEN);
+requireEnv('BIRTHDAY_CHANNEL_ID', CHANNEL_ID);
+requireEnv('BIRTHDAY_USER_ID', BIRTHDAY_USER_ID);
+
+// Builds a Date for DATE + TIME in Asia/Kolkata (IST = UTC+5:30)
+function getTargetDate() {
+  const time = BIRTHDAY_TIME.length === 5 ? `${BIRTHDAY_TIME}:00` : BIRTHDAY_TIME;
+  if (BIRTHDAY_TIMEZONE === 'Asia/Kolkata' || BIRTHDAY_TIMEZONE === 'IST') {
+    return new Date(`${BIRTHDAY_DATE}T${time}+05:30`);
+  }
+  // Default to IST for this bot
+  return new Date(`${BIRTHDAY_DATE}T${time}+05:30`);
+}
+
+const TARGET = getTargetDate();
+if (Number.isNaN(TARGET.getTime())) {
+  console.error('Invalid BIRTHDAY_DATE / BIRTHDAY_TIME in .env (use YYYY-MM-DD and HH:mm)');
+  process.exit(1);
+}
 
 const WISH_TEMPLATES = [
   (name, id) =>
@@ -43,9 +71,10 @@ function loadState() {
       posted: !!raw.posted,
       messageId: raw.messageId || null,
       wishers: Array.isArray(raw.wishers) ? raw.wishers : [],
+      postedFor: raw.postedFor || null,
     };
   } catch {
-    return { posted: false, messageId: null, wishers: [] };
+    return { posted: false, messageId: null, wishers: [], postedFor: null };
   }
 }
 
@@ -57,11 +86,16 @@ function saveState(state) {
         posted: !!state.posted,
         messageId: state.messageId || null,
         wishers: state.wishers || [],
+        postedFor: state.postedFor || null,
       },
       null,
       2
     )
   );
+}
+
+function scheduleKey() {
+  return `${BIRTHDAY_DATE}_${BIRTHDAY_TIME}_${CHANNEL_ID}_${BIRTHDAY_USER_ID}`;
 }
 
 function istYmd(date = new Date()) {
@@ -93,7 +127,12 @@ function buildBirthdayPayload() {
       .setStyle(ButtonStyle.Primary)
   );
 
-  return { embeds: [embed], components: [row] };
+  return {
+    content: '@everyone @here',
+    embeds: [embed],
+    components: [row],
+    allowedMentions: { parse: ['everyone'] },
+  };
 }
 
 function pickWish(displayName, userId) {
@@ -124,13 +163,16 @@ async function postBirthday(reason) {
 }
 
 async function runScheduledPost(reason) {
-  if (state.posted) {
-    console.log(`Skip scheduled post (${reason}): already posted`);
+  const key = scheduleKey();
+  if (state.posted && state.postedFor === key) {
+    console.log(`Skip scheduled post (${reason}): already posted for this config`);
     return;
   }
+
   try {
     const msg = await postBirthday(reason);
     state.posted = true;
+    state.postedFor = key;
     state.messageId = msg.id;
     saveState(state);
   } catch (err) {
@@ -138,39 +180,45 @@ async function runScheduledPost(reason) {
   }
 }
 
-function scheduleNoonPost() {
+function schedulePost() {
   if (scheduleTimer) {
     clearTimeout(scheduleTimer);
     scheduleTimer = null;
   }
-  if (state.posted) {
-    console.log('Scheduled birthday already posted — nothing to schedule');
+
+  const key = scheduleKey();
+  if (state.posted && state.postedFor === key) {
+    console.log('Scheduled birthday already posted for this .env config — nothing to schedule');
     return;
   }
 
   const now = new Date();
   const ms = TARGET.getTime() - now.getTime();
 
+  console.log(
+    `Config → channel=${CHANNEL_ID} user=${BIRTHDAY_USER_ID} at ${BIRTHDAY_DATE} ${BIRTHDAY_TIME} ${BIRTHDAY_TIMEZONE}`
+  );
+
   if (ms > 0) {
-    console.log(`Scheduling birthday post for ${TARGET.toISOString()} (in ${Math.round(ms / 1000)}s)`);
+    console.log(`Scheduling post for ${TARGET.toISOString()} (in ${Math.round(ms / 1000)}s)`);
     scheduleTimer = setTimeout(() => {
-      runScheduledPost('scheduled-noon').catch((e) => console.error(e));
+      runScheduledPost('scheduled').catch((e) => console.error(e));
     }, ms);
     return;
   }
 
-  if (istYmd(now) === TARGET_IST_YMD) {
-    console.log('Past noon IST on Dec 30 and not posted — catch-up post now');
-    runScheduledPost('catch-up-dec30').catch((e) => console.error(e));
+  if (istYmd(now) === BIRTHDAY_DATE) {
+    console.log('Past target time on birthday date and not posted — catch-up now');
+    runScheduledPost('catch-up').catch((e) => console.error(e));
   } else {
-    console.log('Past Dec 30 IST and not posted — skipping (window closed)');
+    console.log('Past birthday date and not posted — skipping (window closed)');
   }
 }
 
 client.once(Events.ClientReady, (c) => {
   console.log(`Logged in as ${c.user.tag}`);
   state = loadState();
-  scheduleNoonPost();
+  schedulePost();
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
@@ -233,10 +281,5 @@ client.on(Events.MessageCreate, async (message) => {
     await message.reply(`\`!testbirthday\` failed: ${err.message}`);
   }
 });
-
-if (!DISCORD_TOKEN) {
-  console.error('Missing DISCORD_TOKEN in environment');
-  process.exit(1);
-}
 
 client.login(DISCORD_TOKEN);
