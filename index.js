@@ -1,3 +1,25 @@
+/**
+ * ============================================
+ *  CHAOS BIRTHDAY BOT - EASY CONFIG
+ * ============================================
+ *
+ * All settings are controlled by environment variables.
+ * You almost never need to edit this file.
+ *
+ * On Railway → Service → Variables tab:
+ *
+ *   DISCORD_TOKEN          = your bot token
+ *   BIRTHDAY_CHANNEL_ID    = channel ID where the message posts
+ *   BIRTHDAY_USER_ID       = Discord User ID of the birthday person
+ *   BIRTHDAY_DATE          = YYYY-MM-DD   (default: 2026-12-30)
+ *   BIRTHDAY_TIME          = HH:mm        (default: 12:00)
+ *   BIRTHDAY_TIMEZONE      = Asia/Kolkata (default, usually leave it)
+ *
+ * For testing on another server: just change the 3 main IDs + time above,
+ * redeploy, test, then put the real values back.
+ * ============================================
+ */
+
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
@@ -13,18 +35,21 @@ const {
   Events,
 } = require('discord.js');
 
+// ========== CONFIG (from environment variables) ==========
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
 const CHANNEL_ID = process.env.BIRTHDAY_CHANNEL_ID;
 const BIRTHDAY_USER_ID = process.env.BIRTHDAY_USER_ID;
 const BIRTHDAY_DATE = process.env.BIRTHDAY_DATE || '2026-12-30';
 const BIRTHDAY_TIME = process.env.BIRTHDAY_TIME || '12:00';
 const BIRTHDAY_TIMEZONE = process.env.BIRTHDAY_TIMEZONE || 'Asia/Kolkata';
+// =========================================================
+
 const BUTTON_ID = 'birthday_wish';
 const STATE_FILE = path.join(__dirname, 'state.json');
 
 function requireEnv(name, value) {
   if (!value) {
-    console.error(`Missing ${name} in .env`);
+    console.error(`Missing ${name} in .env / Railway Variables`);
     process.exit(1);
   }
 }
@@ -45,7 +70,7 @@ function getTargetDate() {
 
 const TARGET = getTargetDate();
 if (Number.isNaN(TARGET.getTime())) {
-  console.error('Invalid BIRTHDAY_DATE / BIRTHDAY_TIME in .env (use YYYY-MM-DD and HH:mm)');
+  console.error('Invalid BIRTHDAY_DATE / BIRTHDAY_TIME (use YYYY-MM-DD and HH:mm)');
   process.exit(1);
 }
 
@@ -188,7 +213,7 @@ function schedulePost() {
 
   const key = scheduleKey();
   if (state.posted && state.postedFor === key) {
-    console.log('Scheduled birthday already posted for this .env config — nothing to schedule');
+    console.log('Scheduled birthday already posted for this config — nothing to schedule');
     return;
   }
 
